@@ -1,0 +1,39 @@
+---
+alwaysApply: true
+---
+Backend Framework Rules
+
+Framework:
+FastAPI (pure-Python, async, ships with Swagger UI).
+
+Rules:
+
+Always define request and response models using Pydantic.
+
+Every endpoint must include explicit status codes.
+
+Use async routes and I/O wherever possible.
+
+Implement centralized error handling in a shared exceptions.py.
+
+Validate and sanitize all incoming data before DB operations.
+
+Frontend Framework Rules
+
+Framework:
+None — vanilla HTML + ES-module JavaScript.
+(The rules only run Prettier/ESLint; no build step.)
+
+Rules:
+
+Use plain, semantic HTML for structure.
+
+Apply all styling with TailwindCSS utility classes only.
+
+Use Framer Motion for any animation or transition.
+
+Keep JS modular: one component per file under /components.
+
+Ensure all scripts pass ESLint + Prettier before commit.
+
+Keep all assets lightweight — no heavy frameworks or bundlers.
