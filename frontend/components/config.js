@@ -18,9 +18,9 @@ function getApiBase() {
     const protocol = window.location.protocol;
     const port = window.location.port;
     
-    // If localhost, use localhost with port 8000
+    // If localhost, use localhost with port 8005
     if (hostname === 'localhost' || hostname === '127.0.0.1') {
-        return `${protocol}//${hostname}:8000/api`;
+        return `${protocol}//${hostname}:8005/api`;
     }
     
     // Check if it's a Cloudflare tunnel URL (contains .trycloudflare.com)
@@ -36,8 +36,8 @@ function getApiBase() {
         return `${protocol}//${hostname}/api`;
     }
     
-    // Otherwise use the current hostname with port 8000 (IP address)
-    return `${protocol}//${hostname}:8000/api`;
+    // Otherwise use the current hostname with port 8005 (IP address)
+    return `${protocol}//${hostname}:8005/api`;
 }
 
 // Export for use in other modules
@@ -50,6 +50,6 @@ if (typeof window !== 'undefined') {
 }
 
 // Log for debugging
-console.log('🌐 Current location:', window.location.href);
-console.log('🔗 API Base URL:', API_BASE);
-console.log('💡 To override, set: localStorage.setItem("API_BASE", "https://your-api-url.com/api")');
+console.log('Current location:', window.location.href);
+console.log('API Base URL:', API_BASE);
+console.log('To override API base URL, set: localStorage.setItem("API_BASE", "https://your-api-url.com/api")');

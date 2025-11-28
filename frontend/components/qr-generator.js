@@ -18,11 +18,16 @@ const generateNewBtn = document.getElementById('generateNewBtn');
 const logoutBtn = document.getElementById('logoutBtn');
 const refreshTimer = document.getElementById('refreshTimer');
 const timerCountdown = document.getElementById('timerCountdown');
+const attendanceListSection = document.getElementById('attendanceListSection');
+const attendanceList = document.getElementById('attendanceList');
+const attendanceCount = document.getElementById('attendanceCount');
 
 let adminToken = null;
 let currentQRDataUrl = null;
 let refreshTimerInterval = null;
 let currentFormData = null; // Store form data for auto-refresh
+let currentLectureId = null; // Store current lecture ID for attendance fetching
+let attendanceRefreshInterval = null; // Interval for refreshing attendance list
 
 // Check if admin is already logged in
 window.addEventListener('DOMContentLoaded', () => {
@@ -41,7 +46,7 @@ adminLoginForm.addEventListener('submit', async (e) => {
     
     try {
         const url = `${API_BASE}/admin/login`;
-        console.log('🔐 Attempting admin login to:', url);
+        console.log('Attempting admin login to:', url);
         
         const response = await fetch(url, {
             method: 'POST',
@@ -51,14 +56,14 @@ adminLoginForm.addEventListener('submit', async (e) => {
             body: JSON.stringify({ password })
         });
         
-        console.log('📡 Admin login response status:', response.status);
+        console.log('Admin login response status:', response.status);
         
         let data;
         try {
             data = await response.json();
         } catch (e) {
             const text = await response.text();
-            console.error('❌ Failed to parse response:', text);
+            console.error('Failed to parse response:', text);
             showMessage(loginMessage, `Login failed: ${response.status} ${response.statusText}`, 'error');
             return;
         }
@@ -71,11 +76,11 @@ adminLoginForm.addEventListener('submit', async (e) => {
                 showQRGeneratorPanel();
             }, 500);
         } else {
-            console.error('❌ Login error:', data);
+            console.error('Login error:', data);
             showMessage(loginMessage, data.detail || `Login failed: ${response.status}`, 'error');
         }
     } catch (error) {
-        console.error('❌ Network error:', error);
+        console.error('Network error:', error);
         showMessage(loginMessage, `Network error: ${error.message}. Check console for details.`, 'error');
     }
 });
@@ -110,14 +115,14 @@ qrGeneratorForm.addEventListener('submit', async (e) => {
             })
         });
         
-        console.log('📡 QR generation response status:', response.status);
+        console.log('QR generation response status:', response.status);
         
         let data;
         try {
             data = await response.json();
         } catch (e) {
             const text = await response.text();
-            console.error('❌ Failed to parse response:', text);
+            console.error('Failed to parse response:', text);
             showMessage(adminMessage, `QR generation failed: ${response.status} ${response.statusText}`, 'error');
             return;
         }
@@ -130,20 +135,32 @@ qrGeneratorForm.addEventListener('submit', async (e) => {
                 expires_in_minutes: expiresIn
             };
             
+            // Store current lecture ID for attendance fetching
+            currentLectureId = lectureId;
+            
             // Update QR code display
             updateQRCodeDisplay(data);
+            
+            // Show attendance section
+            attendanceListSection.classList.remove('hidden');
             
             // Start auto-refresh timer
             startAutoRefreshTimer();
             
+            // Start attendance refresh interval
+            startAttendanceRefresh();
+            
+            // Load initial attendance
+            loadAttendance();
+            
             // Show success message
             showMessage(adminMessage, 'QR code generated successfully! QR code will auto-refresh every 10 seconds.', 'success');
         } else {
-            console.error('❌ QR generation error:', data);
+            console.error('QR generation error:', data);
             showMessage(adminMessage, data.detail || `QR generation failed: ${response.status}`, 'error');
         }
     } catch (error) {
-        console.error('❌ Network error:', error);
+        console.error('Network error:', error);
         showMessage(adminMessage, `Network error: ${error.message}. Check console for details.`, 'error');
     }
 });
@@ -166,25 +183,31 @@ downloadBtn.addEventListener('click', () => {
 // Generate New QR Code
 generateNewBtn.addEventListener('click', () => {
     stopAutoRefreshTimer();
+    stopAttendanceRefresh();
     qrCodeDisplay.classList.add('hidden');
+    attendanceListSection.classList.add('hidden');
     qrGeneratorForm.classList.remove('hidden');
     qrGeneratorForm.reset();
     currentQRDataUrl = null;
     currentFormData = null;
+    currentLectureId = null;
 });
 
 // Logout
 logoutBtn.addEventListener('click', () => {
     stopAutoRefreshTimer();
+    stopAttendanceRefresh();
     adminToken = null;
     localStorage.removeItem('adminToken');
     loginSection.classList.remove('hidden');
     qrGeneratorPanel.classList.add('hidden');
     qrCodeDisplay.classList.add('hidden');
+    attendanceListSection.classList.add('hidden');
     qrGeneratorForm.classList.remove('hidden');
     qrGeneratorForm.reset();
     currentQRDataUrl = null;
     currentFormData = null;
+    currentLectureId = null;
     showMessage(loginMessage, 'Logged out successfully', 'success');
 });
 
@@ -285,14 +308,9 @@ async function autoRefreshQRCode() {
         return;
     }
     
-    // Show refreshing message
-    if (adminMessage) {
-        showMessage(adminMessage, 'Auto-refreshing QR code...', 'info');
-    }
-    
     try {
         const url = `${API_BASE}/admin/qr/generate`;
-        console.log('🔄 Auto-refreshing QR code:', url);
+        console.log('Auto-refreshing QR code:', url);
         
         const response = await fetch(url, {
             method: 'POST',
@@ -312,8 +330,7 @@ async function autoRefreshQRCode() {
             data = await response.json();
         } catch (e) {
             const text = await response.text();
-            console.error('❌ Failed to parse response:', text);
-            showMessage(adminMessage, `Auto-refresh failed: ${response.status} ${response.statusText}`, 'error');
+            console.error('Failed to parse response:', text);
             return;
         }
         
@@ -324,14 +341,100 @@ async function autoRefreshQRCode() {
             // Restart timer
             startAutoRefreshTimer();
             
-            showMessage(adminMessage, 'QR code refreshed successfully!', 'success');
-        } else {
-            console.error('❌ QR auto-refresh error:', data);
-            showMessage(adminMessage, data.detail || `Auto-refresh failed: ${response.status}`, 'error');
+            // Also refresh attendance list
+            loadAttendance();
         }
     } catch (error) {
-        console.error('❌ Network error during auto-refresh:', error);
-        showMessage(adminMessage, `Auto-refresh error: ${error.message}`, 'error');
+        console.error('Network error during auto-refresh:', error);
+    }
+}
+
+// Load attendance for current lecture
+async function loadAttendance() {
+    if (!currentLectureId || !adminToken) {
+        return;
+    }
+    
+    try {
+        const url = `${API_BASE}/admin/lecture/${encodeURIComponent(currentLectureId)}/attendance`;
+        const response = await fetch(url, {
+            method: 'GET',
+            headers: {
+                'Authorization': `Bearer ${adminToken}`
+            }
+        });
+        
+        if (response.status === 401) {
+            // Token expired
+            localStorage.removeItem('adminToken');
+            adminToken = null;
+            showQRGeneratorPanel();
+            showMessage(loginMessage, 'Session expired. Please login again.', 'error');
+            return;
+        }
+        
+        if (!response.ok) {
+            console.error('Failed to load attendance:', response.status);
+            return;
+        }
+        
+        const attendanceRecords = await response.json();
+        displayAttendance(attendanceRecords);
+    } catch (error) {
+        console.error('Error loading attendance:', error);
+    }
+}
+
+// Display attendance records
+function displayAttendance(records) {
+    if (!records || records.length === 0) {
+        attendanceList.innerHTML = '<p class="text-sm text-gray-500 text-center py-4">No attendance records yet</p>';
+        attendanceCount.textContent = '0 students';
+        return;
+    }
+    
+    attendanceCount.textContent = `${records.length} ${records.length === 1 ? 'student' : 'students'}`;
+    
+    attendanceList.innerHTML = records.map(record => {
+        const timestamp = new Date(record.timestamp);
+        const timeStr = timestamp.toLocaleString();
+        const verifiedBadge = record.verified 
+            ? '<span class="px-2 py-1 bg-green-100 text-green-800 text-xs font-medium border border-green-300">Verified</span>'
+            : '<span class="px-2 py-1 bg-yellow-100 text-yellow-800 text-xs font-medium border border-yellow-300">Pending</span>';
+        
+        return `
+            <div class="border border-gray-200 p-3 bg-gray-50 hover:bg-gray-100 transition-colors">
+                <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-2">
+                    <div class="flex-1">
+                        <div class="flex items-center gap-2 mb-1">
+                            <span class="font-semibold text-slate-800">${record.student_name}</span>
+                            ${verifiedBadge}
+                        </div>
+                        <div class="text-xs text-gray-600">
+                            <span class="font-mono">${record.student_id}</span>
+                            <span class="mx-2">•</span>
+                            <span>${timeStr}</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+// Start attendance refresh interval (every 10 seconds)
+function startAttendanceRefresh() {
+    stopAttendanceRefresh(); // Clear any existing interval
+    attendanceRefreshInterval = setInterval(() => {
+        loadAttendance();
+    }, 10000); // Refresh every 10 seconds
+}
+
+// Stop attendance refresh interval
+function stopAttendanceRefresh() {
+    if (attendanceRefreshInterval) {
+        clearInterval(attendanceRefreshInterval);
+        attendanceRefreshInterval = null;
     }
 }
 

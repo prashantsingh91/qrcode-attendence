@@ -132,14 +132,14 @@ registerForm.addEventListener('submit', async (e) => {
             body: formData
         });
         
-        console.log('📡 Registration response status:', response.status);
+        console.log('Registration response status:', response.status);
         
         let data;
         try {
             data = await response.json();
         } catch (e) {
             const text = await response.text();
-            console.error('❌ Failed to parse response:', text);
+            console.error('Failed to parse response:', text);
             showMessage(`Registration failed: ${response.status} ${response.statusText}`, 'error');
             return;
         }
@@ -150,11 +150,11 @@ registerForm.addEventListener('submit', async (e) => {
                 window.location.href = 'login.html';
             }, 2000);
         } else {
-            console.error('❌ Registration error:', data);
+            console.error('Registration error:', data);
             showMessage(data.detail || `Registration failed: ${response.status}`, 'error');
         }
     } catch (error) {
-        console.error('❌ Network error:', error);
+        console.error('Network error:', error);
         showMessage(`Network error: ${error.message}. Check console for details.`, 'error');
     }
 });

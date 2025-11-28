@@ -13,7 +13,7 @@ loginForm.addEventListener('submit', async (e) => {
     
     try {
         const url = `${API_BASE}/login`;
-        console.log('🔐 Attempting login to:', url);
+        console.log('Attempting login to:', url);
         
         const response = await fetch(url, {
             method: 'POST',
@@ -23,14 +23,14 @@ loginForm.addEventListener('submit', async (e) => {
             body: JSON.stringify({ email, password })
         });
         
-        console.log('📡 Login response status:', response.status);
+        console.log('Login response status:', response.status);
         
         let data;
         try {
             data = await response.json();
         } catch (e) {
             const text = await response.text();
-            console.error('❌ Failed to parse response:', text);
+            console.error('Failed to parse response:', text);
             showMessage(`Login failed: ${response.status} ${response.statusText}`, 'error');
             return;
         }
@@ -42,11 +42,11 @@ loginForm.addEventListener('submit', async (e) => {
                 window.location.href = 'scan-attendance.html';
             }, 1500);
         } else {
-            console.error('❌ Login error:', data);
+            console.error('Login error:', data);
             showMessage(data.detail || `Login failed: ${response.status}`, 'error');
         }
     } catch (error) {
-        console.error('❌ Network error:', error);
+        console.error('Network error:', error);
         showMessage(`Network error: ${error.message}. Check console for details.`, 'error');
     }
 });

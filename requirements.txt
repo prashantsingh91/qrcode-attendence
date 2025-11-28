@@ -13,4 +13,4 @@ numpy==2.1.1
 opencv-python==4.10.0.84
 tf_keras==2.20.1
 qrcode[pil]==8.2
-
+geopy==2.4.1

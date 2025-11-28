@@ -38,8 +38,8 @@ kill_port() {
 
 # Check ports
 echo "Checking ports..."
-kill_port 8000
-kill_port 3000
+kill_port 8005
+kill_port 3005
 echo ""
 
 # Check if virtual environment is activated
@@ -57,9 +57,9 @@ echo ""
 BACKEND_RUNNING=false
 FRONTEND_RUNNING=false
 
-if lsof -ti:8000 > /dev/null 2>&1; then
+if lsof -ti:8005 > /dev/null 2>&1; then
     BACKEND_RUNNING=true
-    echo "✅ Backend already running on port 8000"
+    echo "✅ Backend already running on port 8005"
 else
     # Start backend in background
     echo "🚀 Starting backend server..."
@@ -76,13 +76,13 @@ else
     fi
 fi
 
-if lsof -ti:3000 > /dev/null 2>&1; then
+if lsof -ti:3005 > /dev/null 2>&1; then
     FRONTEND_RUNNING=true
-    echo "✅ Frontend already running on port 3000"
+    echo "✅ Frontend already running on port 3005"
 else
     # Start frontend server in background
     echo "🌐 Starting frontend server..."
-    python3 -m http.server 3000 > /tmp/frontend.log 2>&1 &
+    python3 -m http.server 3005 > /tmp/frontend.log 2>&1 &
     FRONTEND_PID=$!
     echo "Frontend PID: $FRONTEND_PID"
     sleep 2
@@ -124,8 +124,8 @@ cleanup() {
 
 trap cleanup SIGINT SIGTERM
 
-# Start Cloudflare Tunnel on port 8000 (backend serves frontend)
-echo "💡 Tip: Backend now serves frontend, so tunnel port 8000"
+# Start Cloudflare Tunnel on port 8005 (backend serves frontend)
+echo "💡 Tip: Backend now serves frontend, so tunnel port 8005"
 echo ""
-cloudflared tunnel --url http://localhost:8000
+cloudflared tunnel --url http://localhost:8005
 

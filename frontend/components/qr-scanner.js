@@ -36,6 +36,26 @@ let stream = null;
 let isProcessingQR = false; // Flag to prevent multiple simultaneous scans
 let isScannerRunning = false; // Flag to track scanner state
 
+// Make studentToken accessible globally
+if (typeof window !== 'undefined') {
+    window.getStudentToken = () => {
+        // Always check localStorage first, then return current token
+        const storedToken = localStorage.getItem('token');
+        if (storedToken) {
+            studentToken = storedToken;
+        }
+        return studentToken;
+    };
+    window.setStudentToken = (token) => {
+        studentToken = token;
+        if (token) {
+            localStorage.setItem('token', token);
+        } else {
+            localStorage.removeItem('token');
+        }
+    };
+}
+
 // Polyfill for older browsers/mobile
 if (!navigator.mediaDevices) {
     navigator.mediaDevices = {};
@@ -63,6 +83,16 @@ window.addEventListener('DOMContentLoaded', () => {
     const storedToken = localStorage.getItem('token');
     if (storedToken) {
         studentToken = storedToken;
+        // Update global token
+        if (typeof window !== 'undefined' && window.setStudentToken) {
+            window.setStudentToken(studentToken);
+        }
+        // Ensure clean state when showing scanner section
+        isProcessingQR = false;
+        isScannerRunning = false;
+        currentQRData = null;
+        html5QrCode = null;
+        stream = null;
         showScannerSection();
     }
     
@@ -78,7 +108,7 @@ loginForm.addEventListener('submit', async (e) => {
     
     try {
         const url = `${API_BASE}/login`;
-        console.log('🔐 Attempting login to:', url);
+        console.log('Attempting login to:', url);
         
         const response = await fetch(url, {
             method: 'POST',
@@ -88,14 +118,14 @@ loginForm.addEventListener('submit', async (e) => {
             body: JSON.stringify({ email, password })
         });
         
-        console.log('📡 Login response status:', response.status);
+        console.log('Login response status:', response.status);
         
         let data;
         try {
             data = await response.json();
         } catch (e) {
             const text = await response.text();
-            console.error('❌ Failed to parse response:', text);
+            console.error('Failed to parse response:', text);
             showMessage(loginMessage, `Login failed: ${response.status} ${response.statusText}`, 'error');
             return;
         }
@@ -103,30 +133,60 @@ loginForm.addEventListener('submit', async (e) => {
         if (response.ok) {
             studentToken = data.access_token;
             localStorage.setItem('token', studentToken);
+            // Update global token
+            if (typeof window !== 'undefined' && window.setStudentToken) {
+                window.setStudentToken(studentToken);
+            }
+            // Reset all state on successful login
+            isProcessingQR = false;
+            isScannerRunning = false;
+            currentQRData = null;
+            html5QrCode = null;
+            stream = null;
+            // Reset UI
+            resetToScanner();
             showMessage(loginMessage, 'Login successful!', 'success');
             setTimeout(() => {
                 showScannerSection();
             }, 500);
         } else {
-            console.error('❌ Login error:', data);
+            console.error('Login error:', data);
             showMessage(loginMessage, data.detail || `Login failed: ${response.status}`, 'error');
         }
     } catch (error) {
-        console.error('❌ Network error:', error);
+        console.error('Network error:', error);
         showMessage(loginMessage, `Network error: ${error.message}. Check console for details.`, 'error');
     }
 });
 
 // Start QR Scanner
-startScannerBtn.addEventListener('click', () => {
-    startQRScanner();
-});
+if (startScannerBtn) {
+    startScannerBtn.addEventListener('click', () => {
+        startQRScanner();
+    });
+}
+
+// Scanner tab click handler - use the global function
+const scannerTabElement = document.getElementById('scannerTab');
+if (scannerTabElement) {
+    scannerTabElement.addEventListener('click', () => {
+        if (typeof window !== 'undefined' && window.showScannerTab) {
+            window.showScannerTab();
+        }
+    });
+}
 
 // Stop QR Scanner
-stopScannerBtn.addEventListener('click', () => {
-    isProcessingQR = false; // Reset processing flag
-    stopQRScanner();
-});
+if (stopScannerBtn) {
+    stopScannerBtn.addEventListener('click', async (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        console.log('Stop scanner button clicked');
+        isProcessingQR = false; // Reset processing flag
+        await stopQRScanner();
+        console.log('Scanner stopped');
+    });
+}
 
 // Scan Another QR Code
 scanAnotherBtn.addEventListener('click', () => {
@@ -153,25 +213,93 @@ captureBtn.addEventListener('click', () => {
     captureAndSubmit();
 });
 
-// Logout
-logoutBtn.addEventListener('click', () => {
+// Logout function
+function logoutStudent() {
+    // Clear all state
     studentToken = null;
     localStorage.removeItem('token');
-    isProcessingQR = false; // Reset processing flag
-    isScannerRunning = false; // Reset scanner flag
+    currentQRData = null;
+    
+    // Reset all flags
+    isProcessingQR = false;
+    isScannerRunning = false;
+    
+    // Stop all active processes
     stopQRScanner();
     stopFaceCapture();
-    loginSection.classList.remove('hidden');
-    scannerSection.classList.add('hidden');
-    resetToScanner();
-    showMessage(loginMessage, 'Logged out successfully', 'success');
-});
+    
+    // Reset UI completely
+    if (qrScannerContainer) qrScannerContainer.classList.remove('hidden');
+    if (lectureInfo) lectureInfo.classList.add('hidden');
+    if (faceCaptureSection) faceCaptureSection.classList.add('hidden');
+    if (successSection) successSection.classList.add('hidden');
+    if (expiredWarning) expiredWarning.classList.add('hidden');
+    if (openingCameraMsg) openingCameraMsg.classList.add('hidden');
+    if (scanAnotherBtn) scanAnotherBtn.classList.add('hidden');
+    if (startScannerBtn) startScannerBtn.classList.remove('hidden');
+    if (stopScannerBtn) stopScannerBtn.classList.add('hidden');
+    
+    // Show login section, hide scanner section
+    if (loginSection) loginSection.classList.remove('hidden');
+    if (scannerSection) scannerSection.classList.add('hidden');
+    
+    // Clear message
+    if (loginMessage) {
+        loginMessage.textContent = '';
+        loginMessage.classList.add('hidden');
+    }
+    if (message) {
+        message.textContent = '';
+        message.classList.add('hidden');
+    }
+    
+    if (loginMessage) showMessage(loginMessage, 'Logged out successfully', 'success');
+}
+
+// Make logout globally accessible
+if (typeof window !== 'undefined') {
+    window.logoutStudent = logoutStudent;
+}
+
+// Logout button
+if (logoutBtn) {
+    logoutBtn.addEventListener('click', () => {
+        logoutStudent();
+    });
+}
 
 function showScannerSection() {
     loginSection.classList.add('hidden');
     scannerSection.classList.remove('hidden');
     updateCurrentTime();
     setInterval(updateCurrentTime, 1000);
+}
+
+// Make showScannerTab available globally for tab switching
+if (typeof window !== 'undefined') {
+    window.showScannerTab = function() {
+        const scannerTab = document.getElementById('scannerTab');
+        const classesTab = document.getElementById('classesTab');
+        const historyTab = document.getElementById('historyTab');
+        const scannerContent = document.getElementById('scannerContent');
+        const classesContent = document.getElementById('classesContent');
+        const historyContent = document.getElementById('historyContent');
+        
+        if (scannerTab && classesTab && historyTab && scannerContent && classesContent && historyContent) {
+            // Update tab styles
+            scannerTab.classList.add('text-slate-800', 'border-b-2', 'border-slate-800');
+            scannerTab.classList.remove('text-gray-600');
+            classesTab.classList.remove('text-slate-800', 'border-b-2', 'border-slate-800');
+            classesTab.classList.add('text-gray-600');
+            historyTab.classList.remove('text-slate-800', 'border-b-2', 'border-slate-800');
+            historyTab.classList.add('text-gray-600');
+            
+            // Show/hide content sections
+            scannerContent.classList.remove('hidden');
+            classesContent.classList.add('hidden');
+            historyContent.classList.add('hidden');
+        }
+    };
 }
 
 function updateCurrentTime() {
@@ -281,27 +409,41 @@ function startQRScannerInternal() {
 
 function stopQRScanner() {
     return new Promise((resolve) => {
-        if (!html5QrCode || !isScannerRunning) {
-            resolve();
-            return;
-        }
-        
+        // Always reset flags
         isScannerRunning = false;
+        isProcessingQR = false;
         
-        html5QrCode.stop().then(() => {
-            html5QrCode.clear();
-            html5QrCode = null;
-            startScannerBtn.classList.remove('hidden');
-            stopScannerBtn.classList.add('hidden');
+        // If scanner exists, try to stop it
+        if (html5QrCode) {
+            html5QrCode.stop().then(() => {
+                html5QrCode.clear();
+                html5QrCode = null;
+                // Update UI
+                if (startScannerBtn) startScannerBtn.classList.remove('hidden');
+                if (stopScannerBtn) stopScannerBtn.classList.add('hidden');
+                resolve();
+            }).catch((err) => {
+                console.error('Error stopping scanner:', err);
+                // Clear anyway even if stop fails
+                try {
+                    if (html5QrCode) {
+                        html5QrCode.clear();
+                    }
+                } catch (clearErr) {
+                    console.error('Error clearing scanner:', clearErr);
+                }
+                html5QrCode = null;
+                // Update UI
+                if (startScannerBtn) startScannerBtn.classList.remove('hidden');
+                if (stopScannerBtn) stopScannerBtn.classList.add('hidden');
+                resolve();
+            });
+        } else {
+            // No scanner instance, just update UI
+            if (startScannerBtn) startScannerBtn.classList.remove('hidden');
+            if (stopScannerBtn) stopScannerBtn.classList.add('hidden');
             resolve();
-        }).catch((err) => {
-            console.error('Error stopping scanner:', err);
-            // Clear anyway
-            html5QrCode = null;
-            startScannerBtn.classList.remove('hidden');
-            stopScannerBtn.classList.add('hidden');
-            resolve();
-        });
+        }
     });
 }
 
@@ -368,19 +510,33 @@ function processQRData(qrDataString) {
             throw new Error('QR code data is not a valid object');
         }
         
-        if (!qrData.lecture_id || !qrData.lecture_name) {
-            throw new Error('Invalid QR code format: missing lecture_id or lecture_name');
+        // Support both class-based and lecture-based QR codes
+        let lectureId, lectureName;
+        if (qrData.class_id && qrData.class_name) {
+            // Class-based QR code
+            lectureId = qrData.class_id;
+            lectureName = qrData.class_name;
+            console.log('Detected class-based QR code:', lectureId, lectureName);
+        } else if (qrData.lecture_id && qrData.lecture_name) {
+            // Lecture-based QR code (legacy)
+            lectureId = qrData.lecture_id;
+            lectureName = qrData.lecture_name;
+            console.log('Detected lecture-based QR code:', lectureId, lectureName);
+        } else {
+            throw new Error('Invalid QR code format: missing class_id/class_name or lecture_id/lecture_name');
         }
         
-        // Check expiration
+        // Check expiration - but don't block scanning
+        // Let backend handle expiration validation when submitting attendance
         if (qrData.expires_at) {
             const expiresAt = new Date(qrData.expires_at);
             if (isNaN(expiresAt.getTime())) {
                 console.warn('Invalid expiration date format');
+                expiredWarning.classList.add('hidden');
             } else if (expiresAt < new Date()) {
+                // Show warning but allow proceeding - backend will validate
                 expiredWarning.classList.remove('hidden');
-                showMessage(message, 'This QR code has expired', 'error');
-                return; // Don't proceed if expired
+                console.warn('QR code appears expired, but allowing scan - backend will validate');
             } else {
                 expiredWarning.classList.add('hidden');
             }
@@ -388,10 +544,53 @@ function processQRData(qrDataString) {
             expiredWarning.classList.add('hidden');
         }
         
-        // Successfully validated
-        currentQRData = qrData;
-        displayLectureName.textContent = qrData.lecture_name;
-        displayLectureId.textContent = qrData.lecture_id;
+        // Successfully validated - store both formats for compatibility
+        // Store the scanned QR data with current timestamp to lock it in
+        // Once scanned, this QR data is valid for capture regardless of QR refresh
+        const scannedAt = new Date().toISOString();
+        
+        // Capture GPS location when QR is scanned (async, will be available later)
+        let studentLatitude = null;
+        let studentLongitude = null;
+        
+        if (navigator.geolocation) {
+            navigator.geolocation.getCurrentPosition(
+                (position) => {
+                    studentLatitude = position.coords.latitude;
+                    studentLongitude = position.coords.longitude;
+                    console.log('Location captured:', studentLatitude, studentLongitude);
+                    // Update currentQRData with location
+                    if (currentQRData) {
+                        currentQRData.student_latitude = studentLatitude;
+                        currentQRData.student_longitude = studentLongitude;
+                    }
+                },
+                (error) => {
+                    console.warn('Geolocation error:', error.message);
+                    // Continue without location - backend will handle validation
+                },
+                {
+                    enableHighAccuracy: true,
+                    timeout: 10000,
+                    maximumAge: 0
+                }
+            );
+        }
+        
+        currentQRData = {
+            ...qrData,
+            lecture_id: lectureId,  // Map class_id to lecture_id for attendance API
+            lecture_name: lectureName,  // Map class_name to lecture_name for attendance API
+            class_id: qrData.class_id || lectureId,  // Preserve class_id if present
+            class_name: qrData.class_name || lectureName,  // Preserve class_name if present
+            expires_at: qrData.expires_at,  // Preserve expiration timestamp
+            timestamp: qrData.timestamp,  // Preserve QR generation timestamp
+            scanned_at: scannedAt,  // Record when this QR was scanned (locks it in)
+            student_latitude: studentLatitude,
+            student_longitude: studentLongitude
+        };
+        displayLectureName.textContent = lectureName;
+        displayLectureId.textContent = lectureId;
         
         stopQRScanner();
         qrScannerContainer.classList.add('hidden');
@@ -401,7 +600,10 @@ function processQRData(qrDataString) {
         if (openingCameraMsg) {
             openingCameraMsg.classList.remove('hidden');
         }
-        showMessage(message, 'QR code validated! Opening camera...', 'success');
+        // Don't overwrite persistent error messages
+        if (!persistentErrorMessage) {
+            showMessage(message, 'QR code validated! Opening camera...', 'success');
+        }
         
         // Automatically start face capture after 1.5 seconds (give time to see lecture info)
         setTimeout(() => {
@@ -442,6 +644,19 @@ function startFaceCapture() {
     lectureInfo.classList.add('hidden');
     faceCaptureSection.classList.remove('hidden');
     
+    // Check if getUserMedia is available
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        showMessage(message, 'Camera access is not supported in your browser. Please use a modern browser with camera support.', 'error');
+        lectureInfo.classList.remove('hidden');
+        faceCaptureSection.classList.add('hidden');
+        return;
+    }
+    
+    // Show loading message (but don't overwrite persistent error messages)
+    if (!persistentErrorMessage) {
+        showMessage(message, 'Requesting camera access...', 'info');
+    }
+    
     navigator.mediaDevices.getUserMedia({ 
         video: { 
             facingMode: 'user', // Front camera for selfie
@@ -452,13 +667,70 @@ function startFaceCapture() {
     .then((mediaStream) => {
         stream = mediaStream;
         video.srcObject = stream;
-        video.play();
+        
+        // Wait for video to be ready
+        video.onloadedmetadata = () => {
+            video.play().then(() => {
+                // Don't overwrite persistent error messages
+                if (!persistentErrorMessage) {
+                    showMessage(message, 'Camera ready. Position your face in the frame.', 'success');
+                }
+            }).catch((playError) => {
+                console.error('Error playing video:', playError);
+                showMessage(message, 'Camera started but failed to play. Please try again.', 'error', true); // Persist camera errors too
+            });
+        };
+        
+        video.onerror = (error) => {
+            console.error('Video error:', error);
+            showMessage(message, 'Error with camera video stream. Please try again.', 'error', true); // Persist camera errors
+            stopFaceCapture();
+            lectureInfo.classList.remove('hidden');
+            faceCaptureSection.classList.add('hidden');
+        };
     })
     .catch((error) => {
         console.error('Error accessing camera:', error);
-        showMessage(message, 'Failed to access camera. Please allow camera permissions.', 'error');
+        let errorMessage = 'Failed to access camera. ';
+        
+        // Provide specific error messages based on error type
+        if (error.name === 'NotAllowedError' || error.name === 'PermissionDeniedError') {
+            errorMessage += 'Camera permission was denied. Please allow camera access in your browser settings and try again.';
+        } else if (error.name === 'NotFoundError' || error.name === 'DevicesNotFoundError') {
+            errorMessage += 'No camera found. Please ensure a camera is connected and try again.';
+        } else if (error.name === 'NotReadableError' || error.name === 'TrackStartError') {
+            errorMessage += 'Camera is already in use by another application. Please close other apps using the camera and try again.';
+        } else if (error.name === 'OverconstrainedError' || error.name === 'ConstraintNotSatisfiedError') {
+            errorMessage += 'Camera does not support the required settings. Please try again.';
+        } else if (error.name === 'SecurityError') {
+            errorMessage += 'Camera access blocked due to security restrictions. Please use HTTPS or localhost.';
+        } else {
+            errorMessage += `Error: ${error.message || error.name || 'Unknown error'}. Please check your camera permissions and try again.`;
+        }
+        
+        showMessage(message, errorMessage, 'error');
         lectureInfo.classList.remove('hidden');
         faceCaptureSection.classList.add('hidden');
+        
+        // Show a retry button
+        if (scanAnotherBtn) {
+            scanAnotherBtn.classList.remove('hidden');
+            scanAnotherBtn.textContent = 'Retry Camera';
+            // Store original onclick handler
+            const originalOnClick = scanAnotherBtn.onclick;
+            scanAnotherBtn.onclick = () => {
+                scanAnotherBtn.classList.add('hidden');
+                scanAnotherBtn.textContent = 'Scan Another QR Code';
+                // Restore original handler
+                scanAnotherBtn.onclick = originalOnClick;
+                startFaceCapture();
+            };
+        }
+        
+        // Also show cancel button if available
+        if (cancelCaptureBtn) {
+            cancelCaptureBtn.classList.remove('hidden');
+        }
     });
 }
 
@@ -489,14 +761,65 @@ function captureAndSubmit() {
         stopFaceCapture();
         faceCaptureSection.classList.add('hidden');
         
-        // Show loading
-        showMessage(message, 'Marking attendance...', 'success');
+        // Show loading (but don't overwrite persistent error messages)
+        // Only show loading if there's no persistent error
+        if (!persistentErrorMessage) {
+            showMessage(message, 'Marking attendance...', 'success');
+        }
+        
+        // Get current location if not already captured
+        let studentLatitude = currentQRData.student_latitude;
+        let studentLongitude = currentQRData.student_longitude;
+        
+        // If location not captured during QR scan, try to get it now
+        if (!studentLatitude || !studentLongitude) {
+            if (navigator.geolocation) {
+                try {
+                    const position = await new Promise((resolve, reject) => {
+                        navigator.geolocation.getCurrentPosition(
+                            resolve,
+                            reject,
+                            {
+                                enableHighAccuracy: true,
+                                timeout: 10000,
+                                maximumAge: 0
+                            }
+                        );
+                    });
+                    studentLatitude = position.coords.latitude;
+                    studentLongitude = position.coords.longitude;
+                } catch (error) {
+                    console.warn('Could not get location:', error.message);
+                    // Continue without location - backend will handle validation
+                }
+            }
+        }
         
         try {
             const formData = new FormData();
             formData.append('file', blob, 'selfie.jpg');
+            // Send both lecture and class fields for compatibility
             formData.append('lecture_id', currentQRData.lecture_id);
             formData.append('lecture_name', currentQRData.lecture_name);
+            // Also send class_id and class_name if present
+            if (currentQRData.class_id) {
+                formData.append('class_id', currentQRData.class_id);
+            }
+            if (currentQRData.class_name) {
+                formData.append('class_name', currentQRData.class_name);
+            }
+            // Send QR code expiration and timestamp for validation
+            if (currentQRData.expires_at) {
+                formData.append('qr_expires_at', currentQRData.expires_at);
+            }
+            if (currentQRData.timestamp) {
+                formData.append('qr_timestamp', currentQRData.timestamp);
+            }
+            // Send geolocation if available
+            if (studentLatitude !== null && studentLongitude !== null) {
+                formData.append('student_latitude', studentLatitude.toString());
+                formData.append('student_longitude', studentLongitude.toString());
+            }
             
             const url = `${API_BASE}/attendance`;
             console.log('📝 Marking attendance:', url);
@@ -509,14 +832,14 @@ function captureAndSubmit() {
                 body: formData
             });
             
-            console.log('📡 Attendance response status:', response.status);
+            console.log('Attendance response status:', response.status);
             
             let data;
             try {
                 data = await response.json();
             } catch (e) {
                 const text = await response.text();
-                console.error('❌ Failed to parse response:', text);
+                console.error('Failed to parse response:', text);
                 showMessage(message, `Attendance failed: ${response.status} ${response.statusText}`, 'error');
                 lectureInfo.classList.remove('hidden');
                 return;
@@ -526,15 +849,84 @@ function captureAndSubmit() {
                 successMessage.textContent = `Attendance marked successfully for ${currentQRData.lecture_name}!`;
                 successSection.classList.remove('hidden');
                 lectureInfo.classList.add('hidden');
+                faceCaptureSection.classList.add('hidden');
             } else {
-                console.error('❌ Attendance error:', data);
-                showMessage(message, data.detail || `Attendance failed: ${response.status}`, 'error');
-                lectureInfo.classList.remove('hidden');
+                console.error('Attendance error:', data);
+                const errorMsg = data.detail || `Attendance failed: ${response.status}`;
+                
+                // Show error message that persists until user clicks retry
+                showMessage(message, errorMsg, 'error', true); // true = persist message
+                
+                // Show appropriate UI based on error type
+                if (errorMsg.includes('already marked') || errorMsg.includes('Attendance already')) {
+                    // For duplicate attendance, show success section with info message
+                    successMessage.textContent = `You have already marked attendance for ${currentQRData.lecture_name} today.`;
+                    successSection.classList.remove('hidden');
+                    lectureInfo.classList.add('hidden');
+                    faceCaptureSection.classList.add('hidden');
+                    // Show scan another button
+                    if (scanAnotherBtn) {
+                        scanAnotherBtn.classList.remove('hidden');
+                    }
+                } else if (errorMsg.includes('not registered') || errorMsg.includes('not registered for')) {
+                    // Student is not registered for this class
+                    const className = currentQRData.lecture_name || currentQRData.class_name || 'this class';
+                    lectureInfo.classList.remove('hidden');
+                    faceCaptureSection.classList.add('hidden');
+                    // Show scan another button
+                    if (scanAnotherBtn) {
+                        scanAnotherBtn.classList.remove('hidden');
+                    }
+                    // Offer to go to class registration
+                    setTimeout(() => {
+                        if (confirm(`You are not registered for ${className}.\n\nWould you like to go to class registration?`)) {
+                            if (typeof window !== 'undefined' && window.showClassesTab) {
+                                window.showClassesTab();
+                            }
+                        }
+                    }, 1000);
+                } else if (errorMsg.includes('not in the class location') || errorMsg.includes('not in the class')) {
+                    // Student is not within geofence - error message persists
+                    lectureInfo.classList.remove('hidden');
+                    faceCaptureSection.classList.add('hidden');
+                    // Show scan another button
+                    if (scanAnotherBtn) {
+                        scanAnotherBtn.classList.remove('hidden');
+                    }
+                } else if (errorMsg.includes('location could not be determined') || errorMsg.includes('location access')) {
+                    // Location permission/access issue - error message persists
+                    lectureInfo.classList.remove('hidden');
+                    faceCaptureSection.classList.add('hidden');
+                    // Show scan another button
+                    if (scanAnotherBtn) {
+                        scanAnotherBtn.classList.remove('hidden');
+                    }
+                } else if (errorMsg.includes('expired') || errorMsg.includes('QR code')) {
+                    // QR code expired or invalid - error message persists
+                    lectureInfo.classList.remove('hidden');
+                    faceCaptureSection.classList.add('hidden');
+                    // Show scan another button
+                    if (scanAnotherBtn) {
+                        scanAnotherBtn.classList.remove('hidden');
+                    }
+                } else {
+                    // For other errors, show lecture info and allow retry - error message persists
+                    lectureInfo.classList.remove('hidden');
+                    faceCaptureSection.classList.add('hidden');
+                    // Show scan another button
+                    if (scanAnotherBtn) {
+                        scanAnotherBtn.classList.remove('hidden');
+                    }
+                }
             }
         } catch (error) {
-            console.error('❌ Network error:', error);
-            showMessage(message, `Network error: ${error.message}. Check console for details.`, 'error');
+            console.error('Network error:', error);
+            showMessage(message, `Network error: ${error.message}. Check console for details.`, 'error', true); // Persist error message
             lectureInfo.classList.remove('hidden');
+            // Show scan another button
+            if (scanAnotherBtn) {
+                scanAnotherBtn.classList.remove('hidden');
+            }
         }
     }, 'image/jpeg', 0.9);
 }
@@ -555,17 +947,55 @@ function resetToScanner() {
     if (scanAnotherBtn) {
         scanAnotherBtn.classList.add('hidden');
     }
+    // Clear any persistent error messages when resetting to scanner
+    if (message) {
+        message.classList.add('hidden');
+    }
+    // Clear persistent error tracking
+    persistentErrorMessage = null;
+    if (persistentMessageTimeout) {
+        clearTimeout(persistentMessageTimeout);
+        persistentMessageTimeout = null;
+    }
 }
 
-function showMessage(element, message, type) {
+// Track if there's a persistent error message
+let persistentErrorMessage = null;
+let persistentMessageTimeout = null;
+
+function showMessage(element, message, type, persist = false) {
+    // Clear any existing timeout if we're showing a new message
+    if (persistentMessageTimeout) {
+        clearTimeout(persistentMessageTimeout);
+        persistentMessageTimeout = null;
+    }
+    
     element.textContent = message;
     element.classList.remove('hidden');
     element.className = `p-3 rounded-lg ${
-        type === 'success' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'
+        type === 'success' ? 'bg-green-100 text-green-800' : 
+        type === 'info' ? 'bg-blue-100 text-blue-800' :
+        'bg-red-100 text-red-800'
     }`;
     
-    setTimeout(() => {
-        element.classList.add('hidden');
-    }, 5000);
+    // Track persistent error messages
+    if (persist && type === 'error') {
+        persistentErrorMessage = message;
+    } else {
+        persistentErrorMessage = null;
+    }
+    
+    // Only auto-hide if persist is false (for success/info messages)
+    // Error messages should persist until user clicks a button
+    if (!persist) {
+        persistentMessageTimeout = setTimeout(() => {
+            // Only hide if this is still the current message (not overwritten)
+            if (element.textContent === message && !persistentErrorMessage) {
+                element.classList.add('hidden');
+            }
+            persistentMessageTimeout = null;
+        }, 5000);
+    }
+    // If persist is true, message stays visible until explicitly hidden
 }
 
